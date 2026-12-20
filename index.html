@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Zuvhun chamd.</title>
-<meta name="claude:search" content=".">
+<meta name="claude:search" content="A private, romantic little website behind a secret-word lock screen. After opening it there is a navbar with Home (a letter), Music (songs to play) and Notes (handwritten sticky notes). The owner can edit the letter, upload songs and pin notes. Wine, rose and gold colours with drifting petals.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400;1,600&family=Caveat:wght@500;700&display=swap" rel="stylesheet">
@@ -62,6 +62,11 @@ main>*{animation:in .5s ease both}
 .letter p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:22px}
 .field{width:100%;background:#fff;color:var(--ink);border:1px solid #e6c5cd;border-radius:10px;padding:12px 14px;margin-bottom:14px}
 textarea.field{min-height:260px;resize:vertical}
+.replies{display:grid;gap:12px;margin-top:20px}
+.reply{position:relative;background:#fff7f0;color:#3b2a2a;padding:14px 16px;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.25);font-family:Georgia,serif}
+.reply p{white-space:pre-wrap;margin:0 0 8px;color:inherit}
+.reply small{opacity:.65}
+.reply .del{position:absolute;top:2px;right:6px;color:#7a2a3a}
 /* ===== 7. Music tab ===== */
 .track{display:flex;align-items:center;gap:14px;padding:12px 4px;border-bottom:1px solid rgba(230,197,144,.14)}
 .track .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:22px}
@@ -108,11 +113,11 @@ textarea.field{min-height:260px;resize:vertical}
   <div class="lock-in">
     <svg viewBox="0 0 64 64" fill="none" stroke="#e6c590" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 28v-7a12 12 0 0 1 24 0v7"/><rect x="12" y="28" width="40" height="28" rx="7" fill="rgba(160,26,61,.35)"/><path d="M32 47c-5-3.4-7.5-5.8-7.5-8.4a3.8 3.8 0 0 1 7.5-.9 3.8 3.8 0 0 1 7.5.9c0 2.6-2.500 5-7.500 8.400z" fill="#e6c590" stroke="none"/></svg>
     <h1>Zuvhun chamd.</h1>
-    <p>Taagare</p>
+    <p>Password taagare tgd gy ym bga</p>
     <form id="lockForm" autocomplete="off">
-      <input id="code" type="password" placeholder="The word only you know" aria-label="Secret word" autofocus>
+      <input id="code" type="password" placeholder="Password?" aria-label="Secret word" autofocus>
       <button class="seal" type="submit">Open</button>
-      <p id="err" hidden>Buru bn. Dahiad orld</p>
+      <p id="err" hidden>Buru bn, dahiad uzere.</p>
     </form>
   </div>
 </section>
@@ -136,21 +141,32 @@ textarea.field{min-height:260px;resize:vertical}
 <script>
 (()=>{
 "use strict";
+/* =====================================================================
+   TABLE OF CONTENTS  (search for the number, e.g. "## 4")
+   ## 1  Settings          secret word, site name, colours, default letter
+   ## 2  State + helpers   small shared tools
+   ## 3  Petals            falling petal background
+   ## 4  Lock screen
+   ## 5  Storage           shared (Claude db) or this browser only
+   ## 6  App shell         loading, live refresh, tabs, render
+   ## 7  Home tab          the letter
+   ## 8  Sealed letters    envelopes + full-screen scenes
+   ## 9  Music tab
+   ## 10 Notes tab
+   ## 11 Start            runs LAST, once everything above exists
+   ===================================================================== */
+
 
 /* ## 1  Settings ---------------------------------------------------- */
 const CFG={
-  code:"forever",            // <- secret word
+  code:"baavgai",            // <- secret word
   site:"Just for you",       // <- site name
-supabase:{
-    url:"https://cskemnnfhstuuomviwho.supabase.co",
-    anonKey:"sb_publishable_PmYqRpijFQhvdTpMQzrKwQ_F9DoKYfy",
-    bucket:"songs"
-} // <- paste your Supabase details here (see setup steps)
+  supabase:{url:"https://cskemnnfhstuuomviwho.supabase.co",anonKey:"sb_publishable_PmYqRpijFQhvdTpMQzrKwQ_F9DoKYfy",bucket:"songs"}   // <- paste your Supabase details here (see setup steps)
 };
 const COLORS=["#ffd1dc","#ffe3b3","#e3d0ff","#fff3a8"];   // sticky-note colours
-const DEF={title:"Hello, you.",text:"This is where a letter will go, written just for you."};   // letter before it is edited
+const DEF={title:"Akaned.",text:"End zuvhun chamd zoriulad ymnud orulj baiy tghr haya neg orj irere.."};   // letter before it is edited
 const TABS=["home","music","notes"];
-const ROUTES=[...TABS,"owner"];   // "owner" = hidden sign-in page, open it with  yoursite/#owner
+const KEYS=["home","music","notes","replies"];   // everything saved on the site
 const UNLOCK_KEY="lily:in";
 
 
@@ -158,7 +174,7 @@ const UNLOCK_KEY="lily:in";
 const $=s=>document.querySelector(s);
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const tm=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);   // give up on slow things
-const S={tab:"home",edit:false,can:false,ready:false,home:null,music:null,notes:null,color:COLORS[0]};
+const S={tab:"home",edit:false,can:false,ready:false,home:null,music:null,notes:null,replies:null,color:COLORS[0]};
 let db=null,assets=null,sb=null,cur=-1,toastTimer;
 const au=new Audio();
 const unlocked={
@@ -205,34 +221,14 @@ const idbDo=async(mode,fn)=>{const d=await idb();return new Promise((res,rej)=>{
 const ld=async k=>{try{if(db){const s=await db.doc("site/"+k).get();return s.exists?s.data():null}}catch(e){}try{return JSON.parse(localStorage.getItem("lily:"+k))}catch(e){return null}};
 const sv=async(k,v)=>{if(db){try{await db.doc("site/"+k).set(v);return true}catch(e){toast("Couldn’t save that. Try again.");return false}}try{localStorage.setItem("lily:"+k,JSON.stringify(v));return true}catch(e){toast("Couldn’t save that.");return false}};
 
-/* Supabase (free): a table "site" holds the letter + notes + song list, a public
-   bucket holds the songs, and ONE owner account can write. Plain fetch, no library.
-   Exposes the same shape as the Claude db/assets so the rest of the code doesn't care. */
+/* Supabase (free): table "site" holds the letter, notes, replies and song list; a public
+   bucket holds the songs. Anyone who opens the site can read AND write (see supabase-open-editing.sql).
+   Plain fetch, no library. Same shape as the Claude db/assets, so the rest of the code doesn't care. */
 function supabaseBackend(cfg){
-  const base=cfg.url.replace(/\/$/,""),anon=cfg.anonKey,bucket=cfg.bucket||"songs",KEY="lily:sb";
-  let sess=null;
-  try{sess=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-  const keepSession=s=>{sess=s;try{s?localStorage.setItem(KEY,JSON.stringify(s)):localStorage.removeItem(KEY)}catch(e){}};
-  const headers=()=>({apikey:anon,Authorization:"Bearer "+(sess?.access_token||anon)});
-  const token=async body=>{
-    const r=await fetch(base+"/auth/v1/token?grant_type="+body.grant,{method:"POST",headers:{apikey:anon,"Content-Type":"application/json"},body:JSON.stringify(body.data)});
-    const j=await r.json().catch(()=>({}));
-    if(!r.ok||!j.access_token)throw new Error(j.error_description||j.msg||"Couldn’t sign in.");
-    keepSession({access_token:j.access_token,refresh_token:j.refresh_token,email:j.user?.email||sess?.email});
-  };
-  const refresh=async()=>{try{await token({grant:"refresh_token",data:{refresh_token:sess.refresh_token}});return true}catch(e){return false}};
-  async function call(path,opts={}){            // adds keys; renews an expired sign-in once
-    const go=()=>fetch(base+path,{...opts,cache:"no-store",headers:{...headers(),...(opts.headers||{})}});
-    let r=await go();
-    if(r.status===401&&sess){if(!await refresh())keepSession(null);r=await go()}
-    return r;
-  }
+  const base=cfg.url.replace(/\/$/,""),anon=cfg.anonKey,bucket=cfg.bucket||"songs";
+  const call=(path,opts={})=>fetch(base+path,{...opts,cache:"no-store",headers:{apikey:anon,Authorization:"Bearer "+anon,...(opts.headers||{})}});
   const url=id=>`${base}/storage/v1/object/public/${bucket}/${id}`;
   return{
-    isOwner:()=>!!sess?.access_token,
-    email:()=>sess?.email||"",
-    signIn:(email,password)=>token({grant:"password",data:{email,password}}),
-    signOut:()=>keepSession(null),
     db:{doc:path=>{const k=path.split("/")[1];return{
       async get(){const r=await call(`/rest/v1/site?key=eq.${encodeURIComponent(k)}&select=value`);if(!r.ok)throw new Error("read");const a=await r.json();return{exists:a.length>0,data:()=>a[0]?.value}},
       async set(v){const r=await call("/rest/v1/site?on_conflict=key",{method:"POST",headers:{"Content-Type":"application/json",Prefer:"resolution=merge-duplicates"},body:JSON.stringify({key:k,value:v})});if(!r.ok)throw new Error("write")}
@@ -248,13 +244,17 @@ function supabaseBackend(cfg){
 
 async function connect(){
   if(CFG.supabase.url&&CFG.supabase.anonKey){      // GitHub etc.: shared through Supabase
-    sb=supabaseBackend(CFG.supabase);db=sb.db;assets=sb.assets;S.can=sb.isOwner();return}
+    sb=supabaseBackend(CFG.supabase);db=sb.db;assets=sb.assets;S.can=true;return}
   if(!window.claude||!claude.use){S.can=true;return}   // plain hosting: edits stay in this browser
   db=await tm(claude.use("db"),4000);
   assets=await tm(claude.use("assets"),4000);
   const u=await tm(claude.use("user"),4000);
   S.can=!!(db&&u&&await u.canEdit());   // only the owner/editors see the Edit button
 }
+
+
+/* Save by re-reading the newest copy first, so two people editing at once don't erase each other. */
+async function change(key,fn){const n=fn(await ld(key));return (await sv(key,n))?n:null}
 
 
 /* ## 6  App shell --------------------------------------------------- */
@@ -268,8 +268,8 @@ function showSite(){
 }
 async function loadContent(){
   await connect();
-  const r=await tm(Promise.all([ld("home"),ld("music"),ld("notes")]),10000);
-  if(r){[S.home,S.music,S.notes]=r}
+  const r=await tm(Promise.all(KEYS.map(k=>ld(k))),10000);
+  if(r){[S.home,S.music,S.notes,S.replies]=r}
   else{S.can=false;toast("Couldn’t load everything. Try refreshing.")}   // never allow saving over unread data
   S.ready=true;
   $("#editBtn").hidden=!S.can;
@@ -278,36 +278,19 @@ async function loadContent(){
 }
 async function pull(){
   if(document.hidden||S.edit)return;
-  const r=await tm(Promise.all([ld("home"),ld("music"),ld("notes")]),10000);
-  if(!r||JSON.stringify(r)===JSON.stringify([S.home,S.music,S.notes]))return;
-  [S.home,S.music,S.notes]=r;render();
+  if([...document.querySelectorAll("#view textarea,#view input")].some(e=>e.value))return;   // don’t wipe something being typed
+  const r=await tm(Promise.all(KEYS.map(k=>ld(k))),10000);
+  if(!r||JSON.stringify(r)===JSON.stringify([S.home,S.music,S.notes,S.replies]))return;
+  [S.home,S.music,S.notes,S.replies]=r;render();
 }
-function route(){const h=location.hash.slice(1);S.tab=ROUTES.includes(h)?h:"home";render()}
+function route(){const h=location.hash.slice(1);S.tab=TABS.includes(h)?h:"home";render()}
 function render(){
   document.querySelectorAll("#tabs button").forEach(b=>{
     if(b.dataset.t===S.tab)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
   });
   const v=$("#view");v.replaceChildren();
   if(!S.ready){v.append(el("p","muted","Just a moment…"));return}
-  ({home:rHome,music:rMusic,notes:rNotes,owner:rOwner})[S.tab](v);
-}
-function rOwner(v){          // hidden page: yoursite/#owner
-  const c=el("section","card");c.append(el("h2","","Owner sign-in"));
-  if(!sb){c.append(el("p","muted","Shared saving isn’t set up yet. Add your Supabase details in the settings at the top of the code."));v.append(c);return}
-  if(sb.isOwner()){
-    c.append(el("p","muted","Signed in as "+sb.email()+". Use Edit in the top bar to change things."));
-    const b=el("button","pill solid","Sign out");
-    b.onclick=()=>{sb.signOut();S.can=false;S.edit=false;$("#editBtn").hidden=true;$("#editBtn").textContent="Edit";location.hash="home"};
-    c.append(b);
-  }else{
-    const em=el("input","field"),pw=el("input","field"),b=el("button","pill solid","Sign in");
-    em.type="email";em.placeholder="Email";em.autocomplete="username";em.setAttribute("aria-label","Email");
-    pw.type="password";pw.placeholder="Password";pw.autocomplete="current-password";pw.setAttribute("aria-label","Password");
-    const go=async()=>{try{await sb.signIn(em.value.trim(),pw.value);S.can=true;$("#editBtn").hidden=false;toast("Signed in");location.hash="home"}catch(e){toast(e.message||"Couldn’t sign in.")}};
-    b.onclick=go;pw.onkeydown=e=>{if(e.key==="Enter")go()};
-    c.append(em,pw,b);
-  }
-  v.append(c);
+  ({home:rHome,music:rMusic,notes:rNotes})[S.tab](v);
 }
 
 
@@ -321,7 +304,30 @@ const ta=el("textarea","field");ta.value=d.text;ta.placeholder="Write your lette
 const b=el("button","pill solid","Save letter");b.onclick=async()=>{const n={title:ti.value.trim()||DEF.title,text:ta.value};if(await sv("home",n)){S.home=n;toast("Saved");render()}};
 c.append(ti,ta,b);
 }else c.append(el("h2","",d.title),el("p","",d.text));
-v.append(c,letters());
+v.append(c,replies(),letters());
+}
+// Little letters anyone can write back. Saved under the "replies" key.
+function replies(){
+  const box=el("section","sec"),L=S.replies?.items||[];
+  box.append(el("h2","","Hariu bichere"),el("p","muted","Helhiig hussen ym bgayu?"));
+  const w=el("div","composer"),nm=el("input","field"),ta=el("textarea"),b=el("button","pill solid","Save");
+  nm.placeholder="Title";nm.maxLength=40;nm.setAttribute("aria-label","Your name");
+  ta.placeholder="Yu ch hmagu bichere...";ta.maxLength=2000;ta.setAttribute("aria-label","Your letter");
+  b.onclick=async()=>{
+    const x=ta.value.trim();if(!x)return;b.disabled=true;
+    const n=await change("replies",o=>({items:[...(o?.items||[]),{id:Date.now(),name:nm.value.trim(),text:x,at:new Date().toISOString()}]}));
+    b.disabled=false;if(n){S.replies=n;toast("Saved");render()}
+  };
+  w.append(nm,ta,b);box.append(w);
+  const list=el("div","replies");
+  [...L].reverse().forEach(r=>{
+    const p=el("article","reply");
+    p.append(el("p","",r.text),el("small","",(r.name?r.name+" · ":"")+new Date(r.at).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})));
+    if(S.edit){const d=el("button","del","×");d.setAttribute("aria-label","Remove letter");
+      d.onclick=async()=>{const m=await change("replies",o=>({items:(o?.items||[]).filter(x=>x.id!==r.id)}));if(m){S.replies=m;render()}};p.append(d)}
+    list.append(p);
+  });
+  box.append(list);return box;
 }
 
 /* ## 8  Sealed letters ---------------------------------------------- */
@@ -357,10 +363,10 @@ au.onended=()=>{const n=cur+1;if(n<tracks().length){cur=-1;play(n)}else sync()};
 async function addSong(f){if(!f)return;const name=f.name.replace(/\.[^.]+$/,"");toast("Adding “"+name+"”…");let t;
 try{if(assets){const r=await assets.upload(f);t={id:r.id,name,url:r.url}}else{const id="l"+Date.now();await idbDo("readwrite",s=>s.put(f,id));t={id,name,local:true}}}
 catch(e){return toast("That file couldn’t be added.")}
-const n={tracks:[...tracks(),t]};if(await sv("music",n)){S.music=n;toast("Song added");render()}}
+const n=await change("music",o=>({tracks:[...(o?.tracks||[]),t]}));if(n){S.music=n;toast("Song added");render()}}
 async function rmSong(i){const t=tracks()[i];if(i===cur){au.pause();au.removeAttribute("src");cur=-1}
 else if(i<cur)cur--;
-const n={tracks:tracks().filter((_,k)=>k!==i)};if(!await sv("music",n))return;S.music=n;
+const n=await change("music",o=>({tracks:(o?.tracks||[]).filter(x=>x.id!==t.id)}));if(!n)return;S.music=n;
 try{if(t.local)await idbDo("readwrite",s=>s.delete(t.id));else if(assets)await assets.delete(t.id)}catch(e){}render()}
 function rMusic(v){
 const c=el("section","card"),L=tracks();
@@ -382,12 +388,12 @@ c.append(el("h2","","Little notes"),el("p","muted",S.edit?"Pin a note for your p
 if(S.edit){const w=el("div","composer"),ta=el("textarea");ta.placeholder="Write a little note…";ta.maxLength=240;ta.setAttribute("aria-label","Note");
 const sw=el("div","row");sw.style.marginBottom="12px";
 COLORS.forEach(k=>{const b=el("button","sw");b.style.setProperty("--c",k);b.setAttribute("aria-label","Colour "+k);b.setAttribute("aria-pressed",k===S.color);b.onclick=()=>{S.color=k;sw.querySelectorAll(".sw").forEach(x=>x.setAttribute("aria-pressed",x===b))};sw.append(b)});
-const add=el("button","pill solid","Pin it");add.onclick=async()=>{const x=ta.value.trim();if(!x)return;const n={items:[...L,{id:Date.now(),text:x,c:S.color}]};if(await sv("notes",n)){S.notes=n;render()}};
+const add=el("button","pill solid","Pin it");add.onclick=async()=>{const x=ta.value.trim();if(!x)return;const n=await change("notes",o=>({items:[...(o?.items||[]),{id:Date.now(),text:x,c:S.color}]}));if(n){S.notes=n;render()}};
 w.append(ta,sw,add);c.append(w)}
 if(!L.length)c.append(el("p","muted",S.can?"No notes yet.":"Notes will show up here."));
 const bd=el("div","board");
 L.forEach((n,i)=>{const s=el("div","sticky",n.text);s.style.setProperty("--c",COLORS.includes(n.c)?n.c:COLORS[0]);s.style.setProperty("--r",((i*7)%9-4)+"deg");
-if(S.edit){const d=el("button","del","×");d.setAttribute("aria-label","Remove note");d.onclick=async()=>{const m={items:L.filter(x=>x.id!==n.id)};if(await sv("notes",m)){S.notes=m;render()}};s.append(d)}bd.append(s)});
+if(S.edit){const d=el("button","del","×");d.setAttribute("aria-label","Remove note");d.onclick=async()=>{const m=await change("notes",o=>({items:(o?.items||[]).filter(x=>x.id!==n.id)}));if(m){S.notes=m;render()}};s.append(d)}bd.append(s)});
 c.append(bd);v.append(c);
 }
 
